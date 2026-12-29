@@ -7,6 +7,7 @@ const DRAFT_KEY = 'yummio-composer-draft'; // שמירה אוטומטית של �
 type Recipe = {
   url: string; image: string; title: string; desc: string; time: string; level: string;
   author: string; msgTitle: string; msgDesc: string;
+  section?: string; // כותרת קבוצה בהודעה (מבנה ChatGPT), למשל "🍲 סירים חמים לכל המשפחה"
 };
 type StatRecipe = { i: number; title: string; url?: string; image?: string; wa: number; page: number; bitly?: number; total: number };
 type SendEntry = { d: string; note?: string; h?: string };
@@ -31,6 +32,7 @@ const empty = (): Recipe => ({ url: '', image: '', title: '', desc: '', time: ''
 const norm = (r: Partial<Recipe>): Recipe => ({
   url: r.url || '', image: r.image || '', title: r.title || '', desc: r.desc || '',
   time: r.time || '', level: r.level || '', author: r.author || '', msgTitle: '', msgDesc: '',
+  section: r.section || '',
 });
 const todayISO = () => new Date().toLocaleDateString('en-CA');
 const EMO = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
@@ -86,7 +88,7 @@ export default function AdminPage() {
   const [bulk, setBulk] = useState('');
   const [waText, setWaText] = useState(''); // הודעת הוואטסאפ ששויכה לעמוד (מה ששלחת)
   const [msgModal, setMsgModal] = useState<{ title: string; text: string } | null>(null); // חלון "הצג הודעה"
-  const [overwriteModal, setOverwriteModal] = useState<{ slug: string; existingTitle: string; asDraft: boolean } | null>(null);
+  const [overwriteModal, setOverwriteModal] = useState<{ slug: string; existingTitle: string; asDraft: boolean } | null>(null); // חלון אישור דריסה
   const [hasDraft, setHasDraft] = useState(false); // האם קיימת טיוטה שמורה בדפדפן
   const [editingSlug, setEditingSlug] = useState(''); // אם עורכים תפריט קיים — ה-slug שלו (כדי לא להזהיר על דריסה עצמית)
   const skipSave = useRef(true); // מדלגים על השמירה הראשונה (mount) כדי לא לדרוס טיוטה קיימת
@@ -99,8 +101,9 @@ export default function AdminPage() {
   const [waNotes, setWaNotes] = useState(WA_DEFAULTS.notes);
   const [waGroup, setWaGroup] = useState(WA_DEFAULTS.group);
   const [waClosing, setWaClosing] = useState(WA_DEFAULTS.closing);
-  const [waCta, setWaCta] = useState('לכל המתכונים לחצו כאן 👇');
-  const [shortMap, setShortMap] = useState<Record<string, string>>({});
+  const [waCta, setWaCta] = useState('לכל המתכונים לחצו כאן 👇'); // שורת ההפניה לעמוד התפריט
+  const [waStyle, setWaStyle] = useState<'gpt' | 'classic'>('gpt'); // מבנה ההודעה: ChatGPT (ברירת מחדל) או קלאסי
+  const [shortMap, setShortMap] = useState<Record<string, string>>({}); // קישור ארוך => bit.ly
   const [shortBusy, setShortBusy] = useState('');
   const [tracked, setTracked] = useState(true);
   const [codes, setCodes] = useState<string[]>([]);
@@ -111,25 +114,25 @@ export default function AdminPage() {
   const [range, setRange] = useState<'7' | '30' | '90' | 'thisMonth' | 'lastMonth' | 'custom'>('30');
   const [cFrom, setCFrom] = useState('');
   const [cTo, setCTo] = useState('');
-  const [sel, setSel] = useState<number[]>([]);
+  const [sel, setSel] = useState<number[]>([]); // אינדקסי המתכונים שנבחרו לקולאז' (לפי סדר הלחיצה)
   const [collageBusy, setCollageBusy] = useState('');
   const [collageUrl, setCollageUrl] = useState('');
   const [collageSize, setCollageSize] = useState(0);   // KB של הקולאז' שנוצר
-  const [collageQ, setCollageQ] = useState(0);         // איכות ה-JPEG שנבחרה בפועל
-  const [statMode, setStatMode] = useState<'classic' | 'split'>('classic');
-  const [iRange, setIRange] = useState<'lastWeek' | 'lastMonth' | 'last2m' | 'thisYear' | 'lastYear' | 'custom'>('lastMonth');
-  const [iWeekday, setIWeekday] = useState<'all' | '0' | '1' | '2' | '3' | '4' | '5' | '6'>('all');
+  const [collageQ, setCollageQ] = useState(0);         // איכות ה-JPEG שנבחרה בפועל // תצוגה מקדימה של הקולאז' (dataURL)
+  const [statMode, setStatMode] = useState<'classic' | 'split'>('classic'); // תצוגת "לפי הודעה": קלאסי / מפוצל (הודעה מול עמוד)
+  const [iRange, setIRange] = useState<'lastWeek' | 'lastMonth' | 'last2m' | 'thisYear' | 'lastYear' | 'custom'>('lastMonth'); // תובנות: טווח תאריכים
+  const [iWeekday, setIWeekday] = useState<'all' | '0' | '1' | '2' | '3' | '4' | '5' | '6'>('all'); // תובנות: סינון לפי יום בשבוע
   const [iFrom, setIFrom] = useState('');
   const [iTo, setITo] = useState('');
-  const [kvOk, setKvOk] = useState<null | boolean>(null);
+  const [kvOk, setKvOk] = useState<null | boolean>(null); // בריאות מסד המעקב
   const [imgJustUploaded, setImgJustUploaded] = useState(false);
   const [migBusy, setMigBusy] = useState(false);
+  const [migMsg, setMigMsg] = useState('');
   const [camps, setCamps] = useState<CampMenu[]>([]);
   const [waBusy, setWaBusy] = useState(false);
   const [waMsg, setWaMsg] = useState('');
   const [campBusy, setCampBusy] = useState(false);
   const [dupes, setDupes] = useState<DupMatch[]>([]);
-  const [migMsg, setMigMsg] = useState('');
   const [statsBusy, setStatsBusy] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
 
@@ -152,6 +155,7 @@ export default function AdminPage() {
       if (tpl.notes !== undefined) setWaNotes(tpl.notes);
       if (tpl.group !== undefined) setWaGroup(tpl.group);
       if (tpl.closing !== undefined) setWaClosing(tpl.closing);
+      if (tpl.style === 'classic' || tpl.style === 'gpt') setWaStyle(tpl.style);
     } catch {}
     const saved = sessionStorage.getItem('yummio-admin-pass');
     if (saved) { setPass(saved); verify(saved); }
@@ -170,9 +174,98 @@ export default function AdminPage() {
   // טעינת רשימת הקישורים המקוצרים כשנכנסים למסך
   useEffect(() => { if (authed && view === 'links') loadLinks(); if (authed && view === 'stats') loadAnalytics(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [authed, view]);
 
+  async function migrateHistory() {
+    if (!window.confirm('להעביר את היסטוריית הקליקים מ-Upstash ל-Turso?\n\nבטוח להרצה חוזרת.')) return;
+    setMigBusy(true); setMigMsg('מעביר...');
+    try {
+      const r = await fetch(BP + '/api/migrate-kv', { method: 'POST', headers: { 'x-admin-pass': pass } });
+      const d = await r.json();
+      const rep = d.report || {};
+      if (d.error && !rep.scanned) setMigMsg('❌ ' + d.error);
+      else setMigMsg((d.done ? '✅ הושלם — ' : '⏳ ממשיך — לחצו שוב · ') + `${rep.counters || 0} מונים, ${rep.strings || 0} קודים, נסרקו ${rep.scanned || 0}`);
+    } catch (e) { setMigMsg('❌ ' + String(e)); }
+    finally { setMigBusy(false); }
+  }
+
+  // ייבוא היסטוריה מקובץ יצוא של וואטסאפ (_chat.txt).
+  // הקובץ נקרא בדפדפן — לא נשלח לשום מקום חוץ מהשרת שלנו, ורק ההודעות החסרות.
+  async function importWhatsApp(file: File) {
+    setWaBusy(true); setWaMsg('קורא את הקובץ...');
+    try {
+      const text = await file.text();
+      const clean = text.replace(/[\u200e\u200f\u202a\u202c]/g, '');
+      const HDR = /^\[(\d{2})\/(\d{2})\/(\d{4}), (\d{2}):(\d{2}):(\d{2})\] ([^:]+): ?(.*)$/;
+      const LINK = /https?:\/\/[^\s)\]<>"]+/g;
+
+      // פירוק לוג הצ'אט להודעות
+      const msgs: { date: string; who: string; body: string }[] = [];
+      let cur: { date: string; who: string; body: string } | null = null;
+      for (const line of clean.split('\n')) {
+        const m = line.match(HDR);
+        if (m) {
+          if (cur) msgs.push(cur);
+          cur = { date: `${m[3]}-${m[2]}-${m[1]}`, who: m[7].trim(), body: m[8] };
+        } else if (cur) cur.body += '\n' + line;
+      }
+      if (cur) msgs.push(cur);
+
+      // רק תפריטים ששלחנו (4+ קישורים), מהתאריך שנבחר והלאה
+      const FROM = '2026-07-01';
+      const byDate: Record<string, { date: string; body: string }[]> = {};
+      for (const m of msgs) {
+        if (m.date < FROM) continue;
+        if ((m.body.match(LINK) || []).length < 4) continue;
+        (byDate[m.date] ||= []).push({ date: m.date, body: m.body });
+      }
+
+      // כמה תפריטים כבר קיימים בכל תאריך — מה שמעבר לזה חסר
+      setWaMsg('בודק מה כבר קיים...');
+      const have: Record<string, number> = {};
+      for (const m of stats || []) have[m.slug.slice(0, 10)] = (have[m.slug.slice(0, 10)] || 0) + 1;
+
+      const missing: { date: string; body: string }[] = [];
+      for (const d of Object.keys(byDate).sort()) {
+        const sent = byDate[d];
+        missing.push(...sent.slice(have[d] || 0));
+      }
+
+      if (missing.length === 0) { setWaMsg('✅ אין הודעות חסרות — הכל כבר במערכת.'); return; }
+      if (!window.confirm(`נמצאו ${missing.length} הודעות שחסרות במערכת (מ-${FROM}).\n\nלייבא אותן כתפריטים?`)) { setWaMsg(''); return; }
+
+      // ייבוא במנות של 6 — כל מנה נכתבת ב-commit אחד
+      let done = 0; const createdAll: string[] = []; const failedAll: unknown[] = [];
+      for (let i = 0; i < missing.length; i += 6) {
+        const batch = missing.slice(i, i + 6);
+        setWaMsg(`מייבא ${done + 1}–${done + batch.length} מתוך ${missing.length}...`);
+        const r = await fetch(BP + '/api/import-messages', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-pass': pass },
+          body: JSON.stringify({ messages: batch }),
+        });
+        const d = await r.json();
+        if (d.error) { setWaMsg(`❌ נעצר אחרי ${done}: ${d.error}`); return; }
+        createdAll.push(...(d.created || []));
+        failedAll.push(...(d.failed || []));
+        done += batch.length;
+      }
+      setWaMsg(`✅ יובאו ${createdAll.length} תפריטים` + (failedAll.length ? ` · ${failedAll.length} נכשלו` : '') + '. רעננו עוד דקה כדי לראות אותם.');
+    } catch (e) {
+      setWaMsg('❌ ' + String(e).slice(0, 160));
+    } finally { setWaBusy(false); }
+  }
+
+  async function loadCampaigns() {
+    setCampBusy(true);
+    try {
+      const r = await fetch(BP + '/api/campaigns', { method: 'POST', headers: { 'x-admin-pass': pass, 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await r.json();
+      setCamps(Array.isArray(d.menus) ? d.menus : []);
+    } catch { setCamps([]); }
+    finally { setCampBusy(false); }
+  }
+
   useEffect(() => { if (authed && view === 'campaigns') loadCampaigns(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [authed, view]);
 
-  // בדיקת בריאות מסד המעקב — נורית ירוקה/אדומה
+  // בדיקת בריאות מסד המעקב — נורית ירוקה/אדומה בעמוד הסטטיסטיקות
   useEffect(() => {
     if (!authed || view !== 'stats') return;
     let alive = true;
@@ -207,8 +300,8 @@ export default function AdminPage() {
     setHasDraft(false);
   }
 
-  function saveTpl(next: Partial<{ opening: string; notes: string; group: string; closing: string }>) {
-    const tpl = { opening: waOpening, notes: waNotes, group: waGroup, closing: waClosing, ...next };
+  function saveTpl(next: Partial<{ opening: string; notes: string; group: string; closing: string; style: string }>) {
+    const tpl = { opening: waOpening, notes: waNotes, group: waGroup, closing: waClosing, style: waStyle, ...next };
     try { localStorage.setItem('yummio-wa-tpl', JSON.stringify(tpl)); } catch {}
   }
 
@@ -429,7 +522,6 @@ export default function AdminPage() {
   }
 
   // שומר את הקולאז' בריפו ומגדיר אותו כתמונת התפריט
-  // שומר את הקולאז' בריפו ומגדיר אותו כתמונת התפריט
   async function useCollage() {
     if (!collageUrl) return;
     setCollageBusy('שומר תמונה...');
@@ -441,13 +533,11 @@ export default function AdminPage() {
       const d = await r.json();
       if (!r.ok || d.error) throw new Error(d.error || 'failed');
       setImage(d.url);
-      setImgJustUploaded(true); // הועלתה עכשיו — אין טעם לבדוק HEAD לפני שהפריסה הסתיימה
+      setImgJustUploaded(true); // הועלתה עכשיו — אין טעם לבדוק זמינות לפני שהפריסה הסתיימה
       setCollageUrl('');
-      setErr('');
     } catch (e) {
-      // כשל בהעלאה חייב להיות רועש — אחרת מפרסמים בלי תמונה בלי לשים לב
       setErr('שמירת התמונה נכשלה: ' + String(e));
-      window.alert('❌ שמירת תמונת הקולאז׳ נכשלה!\n\n' + String(e) + '\n\nהתמונה לא נשמרה. אל תפרסמו לפני שזה נפתר (בדרך כלל: GITHUB_TOKEN פג).');
+      window.alert('❌ שמירת תמונת הקולאז׳ נכשלה!\n\n' + String(e) + '\n\nהתמונה לא נשמרה — אל תפרסמו לפני שזה נפתר.');
     }
     finally { setCollageBusy(''); }
   }
@@ -532,9 +622,10 @@ export default function AdminPage() {
         if (/https?:\/\//.test(ln)) break;
         block.unshift(ln);
       }
+      // מנקה מספור בתחילת השורה: ספרות, תבליטים, וגם אימוג'י keycap (1️⃣…9️⃣) ו-🔟 — כולל שילובים (1️⃣1️⃣)
       let name = (block[0] || '')
         .replace(/\*/g, '')
-        .replace(/^(?:[0-9]\uFE0F?\u20E3|\u{1F51F}|[\s\d#.)\-\u2013\u2014\u2022*])+/u, '')
+        .replace(/^(?:[0-9]️?⃣|\u{1F51F}|[\s\d#.)\-–—•*])+/u, '')
         .trim();
       const desc = block.slice(1).join(' ').replace(/\*/g, '').trim();
       if (!name) name = '(ללא שם)';
@@ -570,19 +661,54 @@ export default function AdminPage() {
     setBusy('');
   }
 
-    async function publish(asDraft = false, force = false) {
-    // שכבת הגנה: קולאז' שנבנה אך לא נקבע כתמונת התפריט
-    if (!asDraft && collageUrl && !image.trim()) {
-      if (!window.confirm('⚠️ בניתם קולאז׳ אבל לא לחצתם "קבע כתמונת התפריט".\nבוואטסאפ תוצג תמונת המתכון הראשון.\n\nלפרסם בכל זאת?')) return;
+  // בודק אם קבוצת המתכונים הזאת כבר פורסמה בעבר.
+  // ההשוואה היא על *כל* קבוצת המתכונים — לא על מתכון בודד (אותו מתכון מופיע בהרבה הודעות),
+  // ולא על הפתיח (שינוי קטן בפתיח לא אמור להיחשב הודעה חדשה).
+  async function checkDuplicates(silent = false) {
+    const urls = recipes.map((r) => r.url).filter(Boolean);
+    if (urls.length < 2) { setDupes([]); return []; }
+    try {
+      const r = await fetch(BP + '/api/duplicates', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-pass': pass },
+        body: JSON.stringify({ urls, excludeSlug: editingSlug || '' }),
+      });
+      const d = await r.json();
+      const list = Array.isArray(d.matches) ? d.matches : [];
+      setDupes(list);
+      if (!silent && list.length === 0) window.alert('✅ קבוצת המתכונים הזאת לא פורסמה בעבר.');
+      return list;
+    } catch { setDupes([]); return []; }
+  }
+
+  async function publish(asDraft = false, force = false) {
+    // אזהרת כפילות: אותה קבוצת מתכונים כבר פורסמה — כנראה repost
+    if (!asDraft && !force) {
+      const dl = await checkDuplicates(true);
+      const exact = dl.filter((x: DupMatch) => x.kind === 'exact');
+      if (exact.length > 0) {
+        const e = exact[0];
+        if (!window.confirm(
+          '🔁 אותה קבוצת מתכונים בדיוק כבר פורסמה:\n\n' +
+          `“${e.title}” (${e.date})\n\n` +
+          'אם זו שליחה חוזרת — עדיף לשלוח מחדש את הקישור הישן ולסמן "נשלח",\n' +
+          'כך הקליקים יופרדו נכון בין השליחות.\n\nליצור תפריט חדש בכל זאת?'
+        )) return;
+      } else if (dl.length > 0 && dl[0].score >= 0.9) {
+        if (!window.confirm(
+          `⚠️ ${Math.round(dl[0].score * 100)}% מהמתכונים זהים ל“${dl[0].title}” (${dl[0].date}).\n\nלהמשיך?`
+        )) return;
+      }
     }
-    // שכבת הגנה: התמונה מצביעה לקובץ שלא באמת קיים (למשל אם ההעלאה נכשלה)
+    // תזכורת: בניתם קולאז' אבל לא קבעתם אותו כתמונת התפריט — הוא לא ייכנס לפרסום
+    if (!asDraft && collageUrl && !image.trim()) {
+      if (!window.confirm('⚠️ בניתם קולאז׳ אבל לא לחצתם "קבע כתמונת התפריט".\nהתמונה לא תיכנס לתפריט ובוואטסאפ תוצג תמונת המתכון הראשון.\n\nלפרסם בכל זאת?')) return;
+    }
+    // ודא שתמונת התפריט באמת קיימת בשרת (אלא אם הרגע העלינו אותה — Vercel צריך כדקה לפרוס)
     if (!asDraft && !imgJustUploaded && image.trim().startsWith('/menu-images/')) {
       try {
         const chk = await fetch(image.trim(), { method: 'HEAD', cache: 'no-store' });
-        if (!chk.ok) {
-          if (!window.confirm('⚠️ תמונת התפריט עדיין לא זמינה בשרת (' + chk.status + ').\nאם העליתם אותה זה עתה — Vercel צריך כדקה לפרוס, וזה תקין.\n\nלפרסם?')) return;
-        }
-      } catch { /* בדיקה בלבד — לא חוסמים על שגיאת רשת */ }
+        if (!chk.ok && !window.confirm('⚠️ תמונת התפריט לא זמינה בשרת (' + chk.status + ').\nאם העליתם אותה זה עתה — זה תקין וייקח כדקה.\n\nלפרסם?')) return;
+      } catch { /* לא חוסמים על שגיאת רשת */ }
     }
     setErr(''); setResult(null); setCodes([]); setBusy(asDraft ? 'שומר טיוטה...' : 'מפרסם...');
     try {
@@ -638,111 +764,8 @@ export default function AdminPage() {
       menu: `${origin}/menu/${slug}`,
       recipes: list.map((r, i) => !tracked
         ? r.url // מצב "מקורי": קישור bit.ly קיים נשאר כמו שהוא
-        // קוד קצר רק אם השרת אימת שהוא נשמר ונקרא בחזרה; אחרת /go/ שלא תלוי במסד
         : (sameSlug && codes[i] ? `${origin}/s/${codes[i]}` : `${origin}/go/${slug}/${i}/wa`)),
     };
-  }
-
-  // העברת ההיסטוריה מ-Upstash ל-Turso (חד־פעמי)
-  // ייבוא היסטוריה מקובץ יצוא של וואטסאפ (_chat.txt).
-  // הקובץ נקרא בדפדפן — נשלחות לשרת רק ההודעות החסרות.
-  async function importWhatsApp(file: File) {
-    setWaBusy(true); setWaMsg('קורא את הקובץ...');
-    try {
-      const text = await file.text();
-      const clean = text.replace(/[\u200e\u200f\u202a\u202c]/g, '');
-      const HDR = /^\[(\d{2})\/(\d{2})\/(\d{4}), (\d{2}):(\d{2}):(\d{2})\] ([^:]+): ?(.*)$/;
-      const LINK = /https?:\/\/[^\s)\]<>"]+/g;
-
-      const msgs: { date: string; who: string; body: string }[] = [];
-      let cur: { date: string; who: string; body: string } | null = null;
-      for (const line of clean.split('\n')) {
-        const m = line.match(HDR);
-        if (m) {
-          if (cur) msgs.push(cur);
-          cur = { date: `${m[3]}-${m[2]}-${m[1]}`, who: m[7].trim(), body: m[8] };
-        } else if (cur) cur.body += '\n' + line;
-      }
-      if (cur) msgs.push(cur);
-
-      const FROM = '2026-07-01';
-      const byDate: Record<string, { date: string; body: string }[]> = {};
-      for (const m of msgs) {
-        if (m.date < FROM) continue;
-        if ((m.body.match(LINK) || []).length < 4) continue;
-        (byDate[m.date] ||= []).push({ date: m.date, body: m.body });
-      }
-
-      setWaMsg('בודק מה כבר קיים...');
-      const have: Record<string, number> = {};
-      for (const m of stats || []) have[m.slug.slice(0, 10)] = (have[m.slug.slice(0, 10)] || 0) + 1;
-
-      const missing: { date: string; body: string }[] = [];
-      for (const dd of Object.keys(byDate).sort()) missing.push(...byDate[dd].slice(have[dd] || 0));
-
-      if (missing.length === 0) { setWaMsg('✅ אין הודעות חסרות — הכל כבר במערכת.'); return; }
-      if (!window.confirm(`נמצאו ${missing.length} הודעות שחסרות במערכת (מ-${FROM}).\n\nלייבא אותן כתפריטים?`)) { setWaMsg(''); return; }
-
-      let done = 0; const createdAll: string[] = []; const failedAll: unknown[] = [];
-      for (let i = 0; i < missing.length; i += 6) {
-        const batch = missing.slice(i, i + 6);
-        setWaMsg(`מייבא ${done + 1}–${done + batch.length} מתוך ${missing.length}...`);
-        const r = await fetch(BP + '/api/import-messages', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-pass': pass },
-          body: JSON.stringify({ messages: batch }),
-        });
-        const dj = await r.json();
-        if (dj.error) { setWaMsg(`❌ נעצר אחרי ${done}: ${dj.error}`); return; }
-        createdAll.push(...(dj.created || []));
-        failedAll.push(...(dj.failed || []));
-        done += batch.length;
-      }
-      setWaMsg(`✅ יובאו ${createdAll.length} תפריטים` + (failedAll.length ? ` · ${failedAll.length} נכשלו` : '') + '. רעננו עוד דקה כדי לראות אותם.');
-    } catch (e) {
-      setWaMsg('❌ ' + String(e).slice(0, 160));
-    } finally { setWaBusy(false); }
-  }
-
-  async function loadCampaigns() {
-    setCampBusy(true);
-    try {
-      const r = await fetch(BP + '/api/campaigns', { method: 'POST', headers: { 'x-admin-pass': pass, 'Content-Type': 'application/json' }, body: '{}' });
-      const d = await r.json();
-      setCamps(Array.isArray(d.menus) ? d.menus : []);
-    } catch { setCamps([]); }
-    finally { setCampBusy(false); }
-  }
-
-  async function migrateHistory() {
-    if (!window.confirm('להעביר את היסטוריית הקליקים והצפיות מ-Upstash ל-Turso?\n\nבטוח להרצה חוזרת — לא דורס נתונים חדשים יותר.')) return;
-    setMigBusy(true); setMigMsg('מעביר... זה יכול לקחת עד דקה');
-    try {
-      const r = await fetch(BP + '/api/migrate-kv', { method: 'POST', headers: { 'x-admin-pass': pass } });
-      const d = await r.json();
-      if (d.error && !d.report) { setMigMsg('❌ ' + d.error); return; }
-      const rep = d.report || {};
-      setMigMsg(`✅ הועבר: ${rep.counters || 0} מונים, ${rep.strings || 0} קודים · נסרקו ${rep.scanned || 0} · דולגו ${rep.skipped || 0}` + ((rep.errors || []).length ? ` · שגיאות: ${rep.errors.length}` : ''));
-    } catch (e) { setMigMsg('❌ ' + String(e)); }
-    finally { setMigBusy(false); }
-  }
-
-  // בודק אם קבוצת המתכונים הזאת כבר פורסמה בעבר.
-  // ההשוואה היא על *כל* קבוצת המתכונים — לא על מתכון בודד (אותו מתכון מופיע בהרבה הודעות),
-  // ולא על הפתיח (שינוי קטן בפתיח לא אמור להיחשב הודעה חדשה).
-  async function checkDuplicates(silent = false) {
-    const urls = recipes.map((r) => r.url).filter(Boolean);
-    if (urls.length < 2) { setDupes([]); return []; }
-    try {
-      const r = await fetch(BP + '/api/duplicates', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-pass': pass },
-        body: JSON.stringify({ urls, excludeSlug: editingSlug || '' }),
-      });
-      const dd = await r.json();
-      const list: DupMatch[] = Array.isArray(dd.matches) ? dd.matches : [];
-      setDupes(list);
-      if (!silent && list.length === 0) window.alert('✅ קבוצת המתכונים הזאת לא פורסמה בעבר.');
-      return list;
-    } catch { setDupes([]); return []; }
   }
 
   function renderCampaigns() {
@@ -755,8 +778,8 @@ export default function AdminPage() {
           <button className="admin-btn ghost sm" onClick={loadCampaigns} disabled={campBusy}>{campBusy ? '...' : 'רענן'}</button>
         </div>
         <p className="admin-hint" style={{ marginBottom: 12 }}>
-          הודעה שנשלחה פעם אחת — נספרת כרגיל, בלי הגבלה ובלי סוף.
-          הודעה שנשלחה שוב — כל שליחה מקבלת מספר נפרד, והחלון של הקודמת נסגר ביום השליחה החדשה.
+          הודעה שנשלחה פעם אחת — נספרת כרגיל בלי הגבלה. הודעה שנשלחה שוב — כל שליחה מקבלת מספר נפרד,
+          והחלון של הקודמת נסגר ביום השליחה החדשה.
         </p>
 
         {reposted.length === 0 && !campBusy && <p className="admin-hint">אין עדיין הודעות שנשלחו יותר מפעם אחת.</p>}
@@ -770,7 +793,7 @@ export default function AdminPage() {
             <table className="admin-table" style={{ marginTop: 8 }}>
               <thead><tr><th>#</th><th>תאריך</th><th>סוג</th><th>קליקים</th><th>וואטסאפ</th><th>עמוד</th><th>המוביל</th></tr></thead>
               <tbody>
-                {m.campaigns.map((c) => (
+                {m.campaigns.map((c: Campaign) => (
                   <tr key={c.n}>
                     <td>{c.n}</td>
                     <td>{c.dateLabel}</td>
@@ -778,7 +801,7 @@ export default function AdminPage() {
                     <td><strong>{c.clicks}</strong></td>
                     <td>{c.wa}</td>
                     <td>{c.page}</td>
-                    <td style={{ fontSize: 12 }}>{c.top ? c.top.title + ' (' + c.top.clicks + ')' : '—'}</td>
+                    <td style={{ fontSize: 12 }}>{c.top ? `${c.top.title} (${c.top.clicks})` : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -806,13 +829,21 @@ export default function AdminPage() {
     const L = waLinks();
     const sh = (u: string) => shortMap[u] || u; // מעדיפים bit.ly אם כבר קוצר
     const list = recipes.filter((r) => r.title && r.url);
-    const block = list.map((r, i) => {
+    const gpt = waStyle === 'gpt';
+    let lastSection = '';
+    const blocks: string[] = [];
+    list.forEach((r, i) => {
+      const sec = (r.section || '').trim();
+      // מבנה ChatGPT: כותרת קבוצה מודגשת בכל מעבר בין קבוצות (המספור ממשיך ברצף)
+      if (gpt && sec && sec !== lastSection) blocks.push(`*${sec}*`);
+      if (gpt) lastSection = sec;
       const num = EMO[i] || `${i + 1}.`;
       const lines = [`${num} *${r.title}*`];
       if (r.desc) lines.push(r.desc);
       lines.push(sh(L.recipes[i])); // קישור נקי — בלי כוכביות
-      return lines.join('\n');
-    }).join('\n\n');
+      blocks.push(lines.join('\n'));
+    });
+    const block = blocks.join('\n\n');
 
     const parts: string[] = [];
     // ברירת מחדל חכמה: אם לא ערכתם את הפתיח — משתמשים בכותרת + מבוא של התפריט
@@ -820,9 +851,11 @@ export default function AdminPage() {
     const head = [title.trim() ? `*${title.trim()}*` : '', intro.trim()].filter(Boolean).join('\n\n');
     const opening = custom ? waOpening.trim() : (head || waOpening.trim());
     if (opening) parts.push(opening);
-    // ההפניה לעמוד התפריט — מיד אחרי הפתיח, מודגשת
-    parts.push([`*${waCta.trim()}*`, sh(L.menu)].filter(Boolean).join('\n'));
+    // ההפניה לעמוד התפריט: במבנה הקלאסי — מיד אחרי הפתיח; במבנה ChatGPT — אחרי המתכונים
+    const cta = [`*${waCta.trim()}*`, sh(L.menu)].filter(Boolean).join('\n');
+    if (!gpt) parts.push(cta);
     if (block) parts.push(block);
+    if (gpt) parts.push(cta);
     const ng = [waNotes.trim(), waGroup.trim()].filter(Boolean).join('\n');
     if (ng) parts.push(ng);
     if (waClosing.trim()) parts.push(waClosing.trim());
@@ -1075,7 +1108,7 @@ export default function AdminPage() {
             {m.draft && <span style={{ marginInlineStart: 6, padding: '1px 8px', borderRadius: 8, background: '#fef3c7', color: '#92400e', fontSize: 12, fontWeight: 800 }}>טיוטה</span>}
             {(m.repostCount || 0) > 0 && (
               <span
-                title={'נשלח ' + ((m.repostCount || 0) + 1) + ' פעמים · אחרונה: ' + (m.lastSent || '')}
+                title={`נשלח ${(m.repostCount || 0) + 1} פעמים · אחרונה: ${m.lastSent || ''}`}
                 style={{ marginInlineStart: 6, padding: '1px 8px', borderRadius: 8, fontSize: 12, fontWeight: 800,
                   background: m.modified ? '#ede9fe' : '#dbeafe', color: m.modified ? '#5b21b6' : '#1e40af' }}>
                 {m.modified ? '🔁 ריפוסט חדש' : '🔁 ריפוסט'} ×{m.repostCount}
@@ -1083,10 +1116,10 @@ export default function AdminPage() {
             )}
             {m.daysSince != null && (
               <span
-                title={m.canRepost ? 'עברו 30+ יום — אפשר לשלוח שוב' : 'רק ' + m.daysSince + ' ימים מהשליחה האחרונה'}
+                title={m.canRepost ? 'עברו 30+ יום — אפשר לשלוח שוב' : `רק ${m.daysSince} ימים מהשליחה האחרונה`}
                 style={{ marginInlineStart: 6, padding: '1px 8px', borderRadius: 8, fontSize: 11, fontWeight: 800,
                   background: m.canRepost ? '#dcfce7' : '#f1f5f9', color: m.canRepost ? '#166534' : 'var(--ink-soft)' }}>
-                {m.canRepost ? '✅ מוכן לריפוסט · ' + m.daysSince + ' ימים' : '⏳ ' + m.daysSince + ' ימים'}
+                {m.canRepost ? `✅ מוכן לריפוסט · ${m.daysSince} ימים` : `⏳ ${m.daysSince} ימים`}
               </span>
             )}
             <span className="admin-hint"> · {m.dateLabel} · הודעה {m.message}</span>
@@ -1154,6 +1187,7 @@ export default function AdminPage() {
             </div>
           </label>
           {image && <img className="admin-preview" src={image} alt="" style={{ width: 200, height: 110 }} />}
+
           <div style={{ marginTop: 12, padding: '12px 14px', background: 'var(--bg-soft, #f8fafc)', borderRadius: 12, border: '1px solid var(--line)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <strong style={{ fontSize: 13 }}>🎨 מחולל קולאז׳</strong>
@@ -1182,7 +1216,6 @@ export default function AdminPage() {
               </div>
             )}
             {sel.length > 0 && <button className="admin-btn ghost sm" type="button" onClick={() => setSel([])} style={{ marginTop: 8 }}>נקה בחירה</button>}
-
             {collageUrl && (
               <div style={{ marginTop: 10 }}>
                 <img src={collageUrl} alt="" style={{ width: 240, height: 240, borderRadius: 12, objectFit: 'cover', border: '1px solid var(--line)' }} />
@@ -1244,6 +1277,7 @@ export default function AdminPage() {
                 </label>
                 <label className="full">כותרת<input className="admin-input" value={r.title} onChange={(e) => update(i, 'title', e.target.value)} /></label>
                 <label className="full">תיאור<input className="admin-input" value={r.desc} onChange={(e) => update(i, 'desc', e.target.value)} /></label>
+                <label className="full">קבוצה בהודעה (אופ׳, מבנה ChatGPT)<input className="admin-input" placeholder="🍲 סירים חמים לכל המשפחה" value={r.section || ''} onChange={(e) => update(i, 'section', e.target.value)} /></label>
                 <label className="full">בעל המתכון (אופציונלי)<input className="admin-input" placeholder="נמשך אוטומטית" value={r.author} onChange={(e) => update(i, 'author', e.target.value)} /></label>
                 <label>זמן הכנה (אופ׳)<input className="admin-input" placeholder="15 דק׳" value={r.time} onChange={(e) => update(i, 'time', e.target.value)} /></label>
                 <label>רמה (אופ׳)<input className="admin-input" placeholder="קל" value={r.level} onChange={(e) => update(i, 'level', e.target.value)} /></label>
@@ -1265,6 +1299,11 @@ export default function AdminPage() {
         <section className="admin-card" style={{ borderColor: 'var(--brand)' }}>
           <h2 className="admin-h2">📲 הודעת וואטסאפ מוכנה</h2>
           <p className="admin-hint" style={{ marginBottom: 10 }}>הטקסטים הקבועים נשמרים אצלכם. הקישורים פעילים אחרי פרסום התפריט.</p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+            <strong style={{ fontSize: 13 }}>מבנה ההודעה:</strong>
+            <button type="button" className={'admin-btn sm' + (waStyle === 'gpt' ? '' : ' ghost')} onClick={() => { setWaStyle('gpt'); saveTpl({ style: 'gpt' }); }}>✨ ChatGPT (עם קבוצות)</button>
+            <button type="button" className={'admin-btn sm' + (waStyle === 'classic' ? '' : ' ghost')} onClick={() => { setWaStyle('classic'); saveTpl({ style: 'classic' }); }}>📄 קלאסי</button>
+          </div>
           <div className="admin-recipe-grid">
             <label className="full">פתיח<textarea className="admin-input" rows={2} value={waOpening} onChange={(e) => { setWaOpening(e.target.value); saveTpl({ opening: e.target.value }); }} /></label>
             <label className="full">שורת הפניה לתפריט (מודגשת אוטומטית)<input className="admin-input" value={waCta} onChange={(e) => setWaCta(e.target.value)} /></label>
@@ -1303,7 +1342,8 @@ export default function AdminPage() {
         <div className="admin-h2-row">
           <h2 className="admin-h2">סטטיסטיקות</h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span title={kvOk === null ? 'בודק...' : kvOk ? 'מסד המעקב פעיל' : 'מסד המעקב לא מגיב — קליקים לא נספרים!'}
+            <span
+              title={kvOk === null ? 'בודק...' : kvOk ? 'מסד המעקב פעיל — קליקים וצפיות נספרים' : 'מסד המעקב לא מגיב — קליקים לא נספרים כרגע!'}
               style={{ fontSize: 12, fontWeight: 800, padding: '4px 10px', borderRadius: 999,
                 background: kvOk === null ? 'var(--line)' : kvOk ? '#dcfce7' : '#fee2e2',
                 color: kvOk === null ? 'var(--ink-soft)' : kvOk ? '#166534' : '#991b1b' }}>
@@ -1318,18 +1358,20 @@ export default function AdminPage() {
             <button className="admin-btn sm" type="button" onClick={migrateHistory} disabled={migBusy}>{migBusy ? 'מעביר...' : 'העבר עכשיו'}</button>
           </div>
           {migMsg && <p style={{ fontSize: 12, marginTop: 6, fontWeight: 700 }}>{migMsg}</p>}
-          <p className="admin-hint" style={{ marginTop: 4 }}>חד־פעמי. בטוח להרצה חוזרת. אל תמחקו את Upstash לפני שזה מצליח.</p>
+          <p className="admin-hint" style={{ marginTop: 4 }}>עובד במנות — אם לא הסתיים, לחצו שוב. אל תמחקו את Upstash לפני שמופיע ✅.</p>
         </div>
         <div style={{ margin: '10px 0 14px', padding: '10px 12px', background: '#f0fdf4', borderRadius: 12, border: '1px solid #bbf7d0' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <strong style={{ fontSize: 13, color: '#166534' }}>📥 ייבוא הודעות מוואטסאפ</strong>
-            <input type="file" accept=".txt" disabled={waBusy}
+            <input
+              type="file" accept=".txt" disabled={waBusy}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) importWhatsApp(f); e.target.value = ''; }}
-              style={{ fontSize: 12 }} />
+              style={{ fontSize: 12 }}
+            />
           </div>
           {waMsg && <p style={{ fontSize: 12, marginTop: 6, fontWeight: 700 }}>{waMsg}</p>}
           <p className="admin-hint" style={{ marginTop: 4 }}>
-            בוואטסאפ: הקבוצה ← ⋮ ← ייצוא צ׳אט ← ללא מדיה. פותחים את ה-ZIP ובוחרים כאן את _chat.txt.
+            בוואטסאפ: הקבוצה → ⋮ → ייצוא צ׳אט → ללא מדיה. פותחים את ה-ZIP ובוחרים כאן את <code>_chat.txt</code>.
             הקובץ נקרא בדפדפן; נשלחות לשרת רק ההודעות שחסרות (מ-1.7.26 והלאה).
           </p>
         </div>
@@ -1412,6 +1454,7 @@ export default function AdminPage() {
         </div>
         {statsBusy && <p className="admin-busy">טוען...</p>}
         {!statsBusy && stats && stats.length === 0 && <p className="admin-hint">אין נתונים עדיין.</p>}
+
         {!statsBusy && stats && statMode === 'classic' && stats.map((m) => (
           <div className="stat-menu" key={m.slug}>
             <div className="stat-menu-head">
@@ -1453,8 +1496,9 @@ export default function AdminPage() {
             </div>
           </div>
         ))}
+
         {!statsBusy && stats && statMode === 'split' && stats.map((m) => {
-          const msgTotal = m.waTotal + (m.bitlyTotal || 0);
+          const msgTotal = m.waTotal + (m.bitlyTotal || 0); // קליקים על מתכונים מתוך הודעת הוואטסאפ
           return (
             <div className="stat-menu" key={m.slug}>
               <div className="stat-menu-head">
@@ -1479,7 +1523,7 @@ export default function AdminPage() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#185FA5', padding: '2px 0' }}><span>↳ ממקור אחר</span><b>{m.viewsOther}</b></div>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#042C53', padding: '2px 0' }}><span>קליקים על מתכונים</span><b>{m.pageTotal}</b></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#042C53', borderTop: '0.5px solid #B5D4F4', marginTop: 5, paddingTop: 6 }}><span>CTR עמוד</span><b>{m.ctr}%</b></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#042C53', padding: '2px 0', borderTop: '0.5px solid #B5D4F4', marginTop: 5, paddingTop: 6 }}><span>CTR עמוד</span><b>{m.ctr}%</b></div>
                 </div>
               </div>
               <div className="stat-table">
