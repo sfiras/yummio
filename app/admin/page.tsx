@@ -606,6 +606,8 @@ export default function AdminPage() {
     const lines = bulk.split('\n');
     const rows: Recipe[] = [];
     let groupLink = '';
+    let curSection = '';
+    let lastUrlIdx = -1;
     for (let k = 0; k < lines.length; k++) {
       const m = lines[k].match(/(https?:\/\/[^\s]+)/);
       if (!m) continue;
@@ -629,8 +631,17 @@ export default function AdminPage() {
         .trim();
       const desc = block.slice(1).join(' ').replace(/\*/g, '').trim();
       if (!name) name = '(ללא שם)';
+      // כותרת קבוצה (מבנה ChatGPT): שורה מודגשת בודדת מעל הפריט, אחרי הקישור הקודם, ושאינה הכותרת הראשית של ההודעה
+      const s0 = k - block.length;
+      let jj = s0 - 1;
+      while (jj >= 0 && !lines[jj].trim()) jj--;
+      if (jj > lastUrlIdx && !/https?:\/\//.test(lines[jj]) && /^\s*\*[^*]+\*\s*$/.test(lines[jj])
+          && lines.slice(0, jj).some((l) => l.trim())) {
+        curSection = lines[jj].replace(/\*/g, '').trim();
+      }
+      lastUrlIdx = k;
       const r = empty();
-      r.url = url; r.title = name; r.desc = desc; r.msgTitle = name; r.msgDesc = desc;
+      r.url = url; r.title = name; r.desc = desc; r.msgTitle = name; r.msgDesc = desc; r.section = curSection;
       rows.push(r);
     }
     if (groupLink) { setWaGroup(groupLink); saveTpl({ group: groupLink }); }
@@ -830,6 +841,15 @@ export default function AdminPage() {
     const sh = (u: string) => shortMap[u] || u; // מעדיפים bit.ly אם כבר קוצר
     const list = recipes.filter((r) => r.title && r.url);
     const gpt = waStyle === 'gpt';
+    // מבנה ChatGPT: אם הודעה הודבקה — משתמשים בה כמו שהיא, ורק מחליפים את קישורי המתכונים בקישורים החדשים
+    if (gpt && waText.trim() && list.length) {
+      let t = waText;
+      let hit = 0;
+      list.forEach((r, i) => {
+        if (r.url && t.includes(r.url)) { t = t.split(r.url).join(sh(L.recipes[i])); hit++; }
+      });
+      if (hit === list.length) return t.trim();
+    }
     let lastSection = '';
     const blocks: string[] = [];
     list.forEach((r, i) => {
